@@ -1,0 +1,122 @@
+{
+  "target": "127.0.0.1",
+  "ip": "127.0.0.1",
+  "started": "2026-12-03 02:12:19 IST",
+  "seconds": 0.5,
+  "ports_scanned": 12,
+  "results": [
+    {
+      "port": 22,
+      "state": "closed",
+      "service": "SSH",
+      "banner": "",
+      "risk": null
+    },
+    {
+      "port": 23,
+      "state": "closed",
+      "service": "Telnet",
+      "banner": "",
+      "risk": null
+    },
+    {
+      "port": 80,
+      "state": "closed",
+      "service": "HTTP",
+      "banner": "",
+      "risk": null
+    },
+    {
+      "port": 443,
+      "state": "closed",
+      "service": "HTTPS",
+      "banner": "",
+      "risk": null
+    },
+    {
+      "port": 445,
+      "state": "closed",
+      "service": "SMB (Windows file sharing)",
+      "banner": "",
+      "risk": null
+    },
+    {
+      "port": 2222,
+      "state": "open",
+      "service": "SSH (alternate port)",
+      "banner": "SSH-2.0-OpenSSH_9.6 LabVM",
+      "risk": null
+    },
+    {
+      "port": 2323,
+      "state": "open",
+      "service": "Telnet (alternate port)",
+      "banner": "labvm login:",
+      "risk": {
+        "level": "high",
+        "why": "Telnet on another port: same plain-text problem. IoT botnets like Mirai scan for it.",
+        "fix": "Turn it off and use SSH."
+      }
+    },
+    {
+      "port": 3389,
+      "state": "open",
+      "service": "RDP (Windows Remote Desktop)",
+      "banner": "",
+      "risk": {
+        "level": "high",
+        "why": "RDP is brute-forced all day on the internet and had the BlueKeep bug (CVE-2019-0708).",
+        "fix": "Put RDP behind a VPN, require Network Level Authentication and MFA."
+      }
+    },
+    {
+      "port": 5900,
+      "state": "open",
+      "service": "VNC remote desktop",
+      "banner": "RFB 003.008",
+      "risk": {
+        "level": "high",
+        "why": "VNC often has a weak password or none, and many versions don't encrypt.",
+        "fix": "Reach it only through SSH or a VPN, with a strong password."
+      }
+    },
+    {
+      "port": 6379,
+      "state": "open",
+      "service": "Redis",
+      "banner": "",
+      "risk": {
+        "level": "high",
+        "why": "Redis has no password by default; an open one can be taken over.",
+        "fix": "Bind it to 127.0.0.1, set requirepass/ACLs, firewall the port."
+      }
+    },
+    {
+      "port": 8080,
+      "state": "open",
+      "service": "HTTP (alternate port)",
+      "banner": "HTTP/1.0 200 OK | Server: LabHTTP/1.0",
+      "risk": null
+    },
+    {
+      "port": 27017,
+      "state": "open",
+      "service": "MongoDB",
+      "banner": "",
+      "risk": {
+        "level": "high",
+        "why": "Open MongoDB servers have been wiped and held for ransom by the thousand.",
+        "fix": "Bind to localhost, turn on authentication, firewall the port."
+      }
+    }
+  ],
+  "open": [
+    2222,
+    2323,
+    3389,
+    5900,
+    6379,
+    8080,
+    27017
+  ]
+}

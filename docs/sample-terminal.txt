@@ -1,0 +1,32 @@
+Target  127.0.0.1 (127.0.0.1)
+Scanned 12 TCP ports in 0.5s at 2026-12-03 02:12:19 IST
+Open 7 · closed 5 · filtered 0
+
+  PORT  STATE     SERVICE                      RISK    BANNER
+  2222  open      SSH (alternate port)                 SSH-2.0-OpenSSH_9.6 LabVM
+  2323  open      Telnet (alternate port)      HIGH    labvm login:
+  3389  open      RDP (Windows Remote Desktop) HIGH    
+  5900  open      VNC remote desktop           HIGH    RFB 003.008
+  6379  open      Redis                        HIGH    
+  8080  open      HTTP (alternate port)                HTTP/1.0 200 OK | Server: LabHTTP/1.0
+ 27017  open      MongoDB                      HIGH    
+
+Risky open ports:
+  [HIGH] 2323 Telnet (alternate port)
+      why: Telnet on another port: same plain-text problem. IoT botnets like Mirai scan for it.
+      fix: Turn it off and use SSH.
+  [HIGH] 3389 RDP (Windows Remote Desktop)
+      why: RDP is brute-forced all day on the internet and had the BlueKeep bug (CVE-2019-0708).
+      fix: Put RDP behind a VPN, require Network Level Authentication and MFA.
+  [HIGH] 5900 VNC remote desktop
+      why: VNC often has a weak password or none, and many versions don't encrypt.
+      fix: Reach it only through SSH or a VPN, with a strong password.
+  [HIGH] 6379 Redis
+      why: Redis has no password by default; an open one can be taken over.
+      fix: Bind it to 127.0.0.1, set requirepass/ACLs, firewall the port.
+  [HIGH] 27017 MongoDB
+      why: Open MongoDB servers have been wiped and held for ransom by the thousand.
+      fix: Bind to localhost, turn on authentication, firewall the port.
+
+JSON written to docs/sample-report.json
+HTML report written to docs/sample-report.html
