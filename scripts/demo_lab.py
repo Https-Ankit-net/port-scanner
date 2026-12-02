@@ -1,37 +1,38 @@
 #!/usr/bin/env python3
-"""Fake "risky" services for the demo, on 127.0.0.1 only. Press Ctrl+C to stop.
+"""Harmless fake services on 127.0.0.1 for the SafeScan demo. Ctrl+C stops them.
 
-They don't do anything real: each one accepts a connection, says hello like
-the real service would (or stays silent, like RDP), and hangs up. That gives
-the scanner something realistic to find without installing Telnet or Redis.
+Each one accepts a connection, says what the real service would say, and hangs
+up. Nothing is installed, nothing is exposed to the network (127.0.0.1 only),
+and every port is a non-standard one, so SafeScan has to recognise them from
+their banners, not their port numbers.
+
+    python scripts/demo_lab.py            # then, in another terminal:
+    python -m safescan 127.0.0.1 --ports 2000-9000
 """
-import socket
 import socketserver
 import threading
 
-FAKE = {
-    2222: b"SSH-2.0-OpenSSH_9.6 LabVM\r\n",
-    2323: b"\r\nlabvm login: ",                       # Telnet prompt
-    3389: b"",                                         # RDP waits for the client
-    5900: b"RFB 003.008\n",                            # VNC protocol greeting
-    6379: b"",                                         # Redis waits for a command
-    8080: None,                                        # answers HTTP requests
-    27017: b"",                                        # MongoDB waits for the client
+LAB = {
+    2121: ("FTP", b"220 Demo FTP ready\r\n"),
+    2222: ("SSH", b"SSH-2.0-OpenSSH_9.6 DemoLab\r\n"),
+    2323: ("Telnet", b"\r\nDemo lab router\r\nlogin: "),
+    6380: ("Redis", b"-NOAUTH Authentication required.\r\n"),
+    8081: ("HTTP", None),  # waits for a request, like a real web server
 }
 
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
-        greeting = FAKE[self.server.server_address[1]]
-        if greeting is None:  # tiny web server
-            self.request.settimeout(2)
-            try:
-                self.request.recv(1024)
-            except OSError:
-                pass
-            self.request.sendall(b"HTTP/1.0 200 OK\r\nServer: LabHTTP/1.0\r\nContent-Length: 0\r\n\r\n")
-        elif greeting:
+        _, greeting = LAB[self.server.server_address[1]]
+        if greeting is not None:
             self.request.sendall(greeting)
+            return
+        self.request.settimeout(2)
+        try:
+            self.request.recv(1024)
+        except OSError:
+            return
+        self.request.sendall(b"HTTP/1.0 200 OK\r\nServer: DemoHTTP/1.0\r\nContent-Length: 0\r\n\r\n")
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -39,24 +40,22 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-def main():
+def start(host="127.0.0.1"):
     servers = []
-    for port in FAKE:
-        try:
-            srv = Server(("127.0.0.1", port), Handler)  # 127.0.0.1: never reachable from the network
-        except OSError as err:
-            print(f"skip {port}: {err}")
-            continue
+    for port, (name, _) in LAB.items():
+        srv = Server((host, port), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         servers.append(srv)
-        print(f"fake service listening on 127.0.0.1:{port}")
-    print("Now run:  python -m portscan 127.0.0.1   (Ctrl+C here to stop)")
-    try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        for srv in servers:
-            srv.shutdown()
+        print(f"fake {name:<7} on {host}:{port}")
+    return servers
 
 
 if __name__ == "__main__":
-    main()
+    running = start()
+    print("Demo lab running. Press Ctrl+C to stop it.")
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        for srv in running:
+            srv.shutdown()
+        print("\nDemo lab stopped.")
