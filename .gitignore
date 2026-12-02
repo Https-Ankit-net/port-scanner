@@ -4,7 +4,7 @@ __pycache__/
 .pytest_cache/
 graphify-out/
 .hallmark/
-# your own scan results (they describe your machine); docs/sample-* come from fake lab services
+# your own scans describe your machine: keep them out of git (docs/sample-* come from the demo lab only)
 reports/
-*.report.html
-*.report.json
+/*.json
+/*.html
