@@ -5,19 +5,22 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 
 @pytest.fixture
 def listener():
-    """Start a tiny TCP server on a free 127.0.0.1 port that sends `greeting`."""
+    """Start a tiny TCP server on a free 127.0.0.1 port (a NON-standard port)
+    that sends `greeting`, or answers HTTP when greeting is None."""
     servers = []
 
     def _start(greeting=b""):
         srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(("127.0.0.1", 0))
         srv.listen()
-        port = srv.getsockname()[1]
 
         def serve():
             while True:
@@ -30,7 +33,7 @@ def listener():
                         conn.sendall(greeting)
         threading.Thread(target=serve, daemon=True).start()
         servers.append(srv)
-        return port
+        return srv.getsockname()[1]
 
     yield _start
     for s in servers:
@@ -39,7 +42,7 @@ def listener():
 
 @pytest.fixture
 def closed_port():
-    """A port that nothing listens on: bind to get a free one, then let it go."""
+    """A port nothing listens on: bind to get a free one, then let it go."""
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
