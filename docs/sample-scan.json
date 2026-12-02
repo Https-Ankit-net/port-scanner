@@ -1,0 +1,72 @@
+{
+  "target": "127.0.0.1",
+  "ip": "127.0.0.1",
+  "started": "2026-12-03 02:23:35 IST",
+  "seconds": 1.05,
+  "ports_scanned": 1202,
+  "results": [
+    {
+      "port": 2121,
+      "state": "open",
+      "service": "FTP",
+      "identified_by": "banner",
+      "banner": "220 Demo FTP ready",
+      "risk": "high",
+      "reason": "FTP sends the username and password as plain text.",
+      "fix": "Use SFTP (over SSH) or FTPS instead."
+    },
+    {
+      "port": 2222,
+      "state": "open",
+      "service": "SSH",
+      "identified_by": "banner",
+      "banner": "SSH-2.0-OpenSSH_9.6 DemoLab",
+      "risk": "low",
+      "reason": "SSH is encrypted and fine to expose, if passwords are off and it's patched.",
+      "fix": "Allow key-based logins only, disable root login, consider fail2ban."
+    },
+    {
+      "port": 2323,
+      "state": "open",
+      "service": "Telnet",
+      "identified_by": "banner",
+      "banner": "Demo lab router login:",
+      "risk": "high",
+      "reason": "Telnet sends everything, passwords included, as plain text.",
+      "fix": "Turn Telnet off and use SSH."
+    },
+    {
+      "port": 6380,
+      "state": "open",
+      "service": "Redis",
+      "identified_by": "banner",
+      "banner": "-NOAUTH Authentication required.",
+      "risk": "high",
+      "reason": "Redis was built for trusted networks; an exposed one can be read, wiped or taken over.",
+      "fix": "Bind it to 127.0.0.1, require a password (ACLs), firewall the port."
+    },
+    {
+      "port": 8081,
+      "state": "open",
+      "service": "HTTP",
+      "identified_by": "banner",
+      "banner": "HTTP/1.0 200 OK | Server: DemoHTTP/1.0",
+      "risk": "medium",
+      "reason": "Plain HTTP isn't encrypted: logins and cookies can be read or changed in transit.",
+      "fix": "Serve the site over HTTPS and redirect HTTP to it."
+    }
+  ],
+  "open_ports": [
+    2121,
+    2222,
+    2323,
+    6380,
+    8081
+  ],
+  "summary": {
+    "open": 5,
+    "closed": 1197,
+    "filtered": 0,
+    "high_risk": 3
+  }
+}

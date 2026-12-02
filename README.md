@@ -1,69 +1,90 @@
-# Port Scanner
+# SafeScan
 
-A small TCP port scanner written with plain Python sockets. Point it at your own machine or a lab VM. It lists the open ports, names the service that usually runs on each, reads the banner the service sends, and flags the risky ones (Telnet, RDP, SMB, VNC, open databases) with the reason and the fix.
+A Python TCP port scanner that finds open ports on machines you're allowed to scan, identifies the service behind each one from its banner, and explains which open ports are risky, why, and how to fix them.
 
-It refuses public internet targets, and private-network targets need `--lab` to confirm the machine is yours. One host per run, so it can't be used for mass scanning.
+Standard library only: `socket`, `concurrent.futures`, `ipaddress`, `argparse`, `json`. No nmap, no raw sockets, no root.
 
 ![Terminal output](docs/screenshots/terminal.png)
 
-## What it shows
+## Safety rules and the law
 
-| Idea | Where you see it |
+Scanning systems you don't own or have written permission to test is illegal in India (IT Act 2000, sections 43 and 66) and in most countries. SafeScan builds the rules in:
+
+- By default it scans only `127.0.0.1` / `localhost`.
+- Private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) need `--authorized`, which prints a reminder that you must own the target or have written permission.
+- Public IP addresses, and hostnames that resolve to one, are always refused. There is no override.
+- One host per run: no `10.0.0.0/24` ranges.
+- Gentle by default: at most 100 connections at once (hard cap) and a 0.5 s timeout (capped at 5 s).
+
+## Features
+
+| Feature | What it does |
 |---|---|
-| The TCP three-way handshake | Each port ends up **open** (SYN-ACK came back), **closed** (RST came back) or **filtered** (no answer: a firewall dropped it). See `portscan/scanner.py:probe`. |
-| Ports and services | Port number → usual service (our table, then `/etc/services`), plus the banner the service sends (`SSH-2.0-OpenSSH...`). |
-| Attack surface | Every open port is a door. The report counts them and puts the risky ones first. |
-| Firewalls | "Filtered" means a firewall is silently dropping packets; "closed" means the host answered but nothing listens. |
-| Risky services | Telnet 23/2323, SMB 445, NetBIOS 139, RDP 3389, VNC 5900, Redis 6379, MongoDB 27017, Elasticsearch 9200 are high risk; FTP, MS RPC, Memcached and databases are medium. |
-| Ethics and law | Public targets are refused; private ones need `--lab`; no subnets. |
-| XSS, again | Banners come from the scanned machine, so the HTML report escapes them and carries a CSP that allows no scripts. |
+| TCP connect scan | Each port is **open** (SYN-ACK), **closed** (RST) or **filtered** (no answer), using a thread pool |
+| Service identification | A table of well-known ports, then a **banner grab** (read 256 bytes for 1 s, or one `HEAD / HTTP/1.0` on web ports) that names the real service on any port |
+| Risk rating | Every open port gets high / medium / low / info with a plain reason and a fix: Telnet, FTP, SMB, RDP, VNC, Redis and databases high; plain HTTP medium; SSH low |
+| Reports | Coloured terminal table, JSON, and a self-contained HTML report (no CDN, no scripts) |
+| Diff | `python -m safescan diff old.json new.json` shows ports newly opened or closed: what changed in the attack surface |
+| Demo lab | Fake FTP, SSH, Telnet, HTTP and Redis services on localhost high ports |
 
-## Run it
-
-Python 3.10 or newer. No packages needed for the scanner.
+## Usage
 
 ```bash
-python3 -m portscan                         # your own machine, the ~30 well-known ports
-python3 -m portscan 127.0.0.1 -p 1-1024     # a range
-python3 -m portscan -p all --no-banners     # all 65,535 ports (about 3 s on localhost)
-python3 -m portscan 192.168.56.101 --lab --html report.html   # your lab VM, plus an HTML report
+python3 -m safescan                                   # localhost, top 100 ports
+python3 -m safescan 127.0.0.1 --ports 1-1024
+python3 -m safescan 127.0.0.1 --ports 22,80,443 --timeout 1
+python3 -m safescan 192.168.56.10 --authorized --top 100 --html report.html --json scan.json
+python3 -m safescan diff last-week.json today.json
 ```
 
-Options: `-p/--ports` (`top`, `all`, or `22,80,8000-8100`), `--lab`, `--timeout` (seconds per port, default 0.5), `--workers` (ports probed at once, default 100, capped at 500), `--no-banners`, `--show-closed`, `--json FILE`, `--html FILE`.
+Exit code 0 = scan ran; 2 = refused (target or port list).
 
-Exit code 0 means the scan ran. Exit code 2 means it was refused (bad target or bad port list).
-
-## The demo
+## Demo
 
 ```bash
-python3 scripts/lab_services.py &           # fake Telnet, RDP, VNC, Redis, MongoDB, SSH, HTTP on 127.0.0.1
-python3 -m portscan 127.0.0.1 -p 22,23,80,443,445,2222,2323,3389,5900,6379,8080,27017 --html report.html
-python3 -m portscan 8.8.8.8                 # refused: public address
-kill %1
+python3 scripts/demo_lab.py &                          # fake FTP 2121, SSH 2222, Telnet 2323, Redis 6380, HTTP 8081
+python3 -m safescan 127.0.0.1 --ports 2000-9000 --html report.html --json before.json
+kill %1                                                # stop the lab (never leave it running)
+python3 -m safescan 127.0.0.1 --ports 2000-9000 --json after.json
+python3 -m safescan diff before.json after.json        # five ports closed: the attack surface shrank
+python3 -m safescan 8.8.8.8                            # refused
 ```
 
-The fake services only greet and hang up; nothing real is installed or exposed. The HTML report looks like this ([sample](docs/sample-report.html)):
+None of the five fake services is on its usual port, and SafeScan still names every one: it reads the banner instead of trusting the number.
 
 ![HTML report](docs/screenshots/html-report.png)
+
+Sample files: [report](docs/sample-report.html), [JSON](docs/sample-scan.json), [terminal](docs/sample-terminal.txt).
 
 ## Tests
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q      # 34 tests, localhost only
 ```
 
-18 tests: open/closed/filtered detection, banner reading, port parsing, risk flags, every target rule (loopback, `--lab`, public, subnets, a hostname hiding a public IP), CLI exit codes, JSON and HTML output, and HTML escaping of a malicious banner.
+## SafeScan vs nmap
+
+nmap is the professional tool; SafeScan is the readable version of its first step.
+
+| | SafeScan | nmap |
+|---|---|---|
+| Scan type | TCP connect (no root) | SYN "half-open" scan by default (root), plus connect, FIN, Xmas, ACK and more |
+| UDP | No | Yes (`-sU`) |
+| Service detection | Banner grab + a small fingerprint list | Thousands of probes and signatures (`-sV`) |
+| OS detection | No | Yes, from TCP/IP quirks (`-O`) |
+| Scripts | No | NSE: hundreds of scripts for vulnerabilities, brute force, discovery |
+| Many hosts | One per run, on purpose | Whole networks, host discovery, timing templates |
 
 ## Limits
 
-- **Connect scan only.** The operating system does the full handshake, so no root is needed, but every probe shows up in the target's logs. nmap's SYN scan (`-sS`) is quieter and needs root.
-- **TCP only.** UDP services (DNS 53, SNMP 161) need a different, slower method.
-- **The port number is a guess.** Anything can run on any port. The banner helps; nmap's `-sV` goes much deeper.
-- **Scanning from the same machine** also shows services bound only to 127.0.0.1, which the network can't reach. Scan from a second machine to see the real exposure.
-- **No OS detection, no vulnerability checks.** It tells you what's open and why that matters, not whether it's exploitable.
+- Every probe completes the handshake, so the target's logs see it. A SYN scan is quieter.
+- TCP only. UDP services (DNS, SNMP) need a different, slower method.
+- The banner fingerprints are a short list; unknown banners fall back to the port number.
+- Scanning your own machine also shows services bound only to 127.0.0.1, which the network can't reach.
 
-## More
+## Docs
 
-- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md): how it works, file by file, and likely interview questions
+- [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md): the handshake, the three states, banners, firewalls, attack surface management
+- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md): every file explained
 - [docs/DECISIONS.md](docs/DECISIONS.md): choices made while building

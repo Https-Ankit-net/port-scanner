@@ -1,0 +1,24 @@
+$ python -m safescan 127.0.0.1 --ports 2000-2999,6300-6400,8000-8100 --html docs/sample-report.html --json docs/sample-scan.json
+SafeScan  127.0.0.1 (127.0.0.1)
+1202 TCP ports in 1.05s, 2026-12-03 02:23:35 IST
+open 5, closed 1197, filtered 0, high risk 3
+
+  PORT  STATE    SERVICE       FROM    RISK    BANNER
+  2121  open     FTP           banner  HIGH    220 Demo FTP ready
+  2222  open     SSH           banner  LOW     SSH-2.0-OpenSSH_9.6 DemoLab
+  2323  open     Telnet        banner  HIGH    Demo lab router login:
+  6380  open     Redis         banner  HIGH    -NOAUTH Authentication required.
+  8081  open     HTTP          banner  MEDIUM  HTTP/1.0 200 OK | Server: DemoHTTP/1.0
+
+Why it matters and how to fix it:
+  HIGH 2121 FTP: FTP sends the username and password as plain text.
+         fix: Use SFTP (over SSH) or FTPS instead.
+  HIGH 2323 Telnet: Telnet sends everything, passwords included, as plain text.
+         fix: Turn Telnet off and use SSH.
+  HIGH 6380 Redis: Redis was built for trusted networks; an exposed one can be read, wiped or taken over.
+         fix: Bind it to 127.0.0.1, require a password (ACLs), firewall the port.
+  MEDIUM 8081 HTTP: Plain HTTP isn't encrypted: logins and cookies can be read or changed in transit.
+         fix: Serve the site over HTTPS and redirect HTTP to it.
+
+JSON written to docs/sample-scan.json
+HTML report written to docs/sample-report.html

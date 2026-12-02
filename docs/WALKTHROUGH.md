@@ -1,64 +1,30 @@
 # Walkthrough
 
-## The files
+**`safescan/__main__.py`** is the command line. `python -m safescan <target>` parses the options (`--ports`, `--top`, `--timeout`, `--workers`, `--authorized`, `--json`, `--html`), checks the target, runs the scan and prints the report. `python -m safescan diff old new` compares two scans. `parse_ports` turns `"22,8000-8100"` into a list; `top_ports` takes the first N of the most-common list. Refusals exit with code 2.
 
-**`portscan/__main__.py`** is the command line. It reads the options, checks the target and the port list, runs the scan, prints the table and writes the JSON or HTML report if asked. Refusals exit with code 2.
+**`safescan/targets.py`** decides who may be scanned. `resolve` finds every IPv4 address a name points to. `check_target` lets loopback through, wants `--authorized` for the three private ranges, and refuses everything else, including a hostname that hides a public address among private ones. A `/24` range is refused: one host per run.
 
-**`portscan/targets.py`** decides who may be scanned. `resolve` turns a name into every IP it points to. `check_target` looks at each one with Python's `ipaddress` module: loopback is fine, private lab ranges need `--lab`, anything public is refused with a reason. A `/24` range is refused too: one host per run.
+**`safescan/scanner.py`** does the scan. `probe` tries one handshake and returns open, closed or filtered (see HOW-IT-WORKS). `scan_port` adds the banner, the service and the risk for an open port. `scan` runs `scan_port` for every port on a thread pool, clamping workers to 100 and the timeout to 5 s so nobody can turn it into a flood. `PortResult` and `ScanResult` hold the answers.
 
-**`portscan/ports.py`** knows about ports. `parse_ports` turns `"22,80,8000-8100"`, `"top"` or `"all"` into a list. `SERVICES` names the usual service per port; `service_name` falls back to the system's `/etc/services`. `RISKY` holds, for each worrying port, a level, the reason and the fix.
+**`safescan/services.py`** knows about services. `PORT_SERVICES` is the guess from the number. `grab_banner` reads what the service says (or sends one HEAD on web ports). `BANNER_RULES` are regular expressions that turn a banner into a service name; `identify` prefers the banner and falls back to the port. `TOP_PORTS` is the most-common-ports list behind `--top`.
 
-**`portscan/scanner.py`** does the work. `probe` tries one TCP connection. `grab_banner` reads what the service says. `scan_one` combines them for one port. `scan` runs `scan_one` for every port on 100 threads at once and returns a `ScanReport`.
+**`safescan/risk.py`** maps a service to (level, reason, fix). One dictionary, easy to read and change.
 
-**`portscan/report.py`** turns a `ScanReport` into a terminal table, JSON, or a one-page HTML report. Every value in the HTML goes through `html.escape`.
+**`safescan/report.py`** writes the output. `terminal` builds the table and the "why and fix" list, with ANSI colours only when printing to a real terminal (and never when `NO_COLOR` is set). `to_json` saves open ports plus a summary. `html` builds one self-contained page with `report.css` inlined; every value goes through `html.escape`, and a Content-Security-Policy forbids scripts.
 
-**`scripts/lab_services.py`** starts fake Telnet, RDP, VNC, Redis, MongoDB, SSH and HTTP listeners on 127.0.0.1 for the demo.
+**`safescan/report.css`** is the report's look (the same dark "Console" theme as the other portfolio projects).
 
-**`tests/`** has a tiny real TCP server (`listener` fixture) to scan, a guaranteed-closed port, and a fake `connect` that times out to stand in for a firewall.
+**`safescan/diff.py`** loads two JSON scans and lists ports newly open, now closed, and ports whose service changed.
 
-## What happens for one port
+**`scripts/demo_lab.py`** starts five fake services on 127.0.0.1: FTP 2121, SSH 2222, Telnet 2323, Redis 6380, HTTP 8081. Each greets like the real thing and hangs up.
 
-TCP connections start with a three-way handshake:
+**`tests/`** has a tiny real server on a random port (the `listener` fixture) for open ports and banners, a released port for closed, and a fake `connect` that times out for filtered. Other tests cover the safety rules, risk rules, port parsing, reports, diff, and the worker and timeout caps.
 
-```
-scanner                     target
-   | ---- SYN -------------> |     "can we talk on port 3389?"
-   | <--- SYN-ACK ---------- |     "yes"            -> OPEN
-   | ---- ACK -------------> |     handshake done; we read the banner, then close
-```
+## One port, start to finish
 
-If nothing listens, the target's operating system answers the SYN with **RST** ("no"), and Python raises `ConnectionRefusedError`: **closed**.
-
-If a firewall drops the SYN, nothing comes back. After `--timeout` seconds Python raises `TimeoutError`: **filtered**. A firewall that *rejects* instead of dropping sends RST, which looks closed.
-
-`probe` is these three cases written as `try / except`:
-
-```python
-sock.connect((ip, port))          # success: open
-except ConnectionRefusedError:    # RST: closed
-except (TimeoutError, OSError):   # silence: filtered
-```
-
-Then, for an open port, `grab_banner` waits briefly for the service to speak. SSH says `SSH-2.0-OpenSSH_9.6`, VNC says `RFB 003.008`, a Telnet login prompt says `login:`. Web servers wait for the client, so on web ports we send `HEAD / HTTP/1.0` and keep the status line and the `Server:` header.
-
-## Why it's fast
-
-One probe is mostly waiting: for the SYN-ACK, the RST or the timeout. With 100 threads, 100 waits overlap. All 65,535 ports on localhost take about 3 seconds, because localhost answers RST instantly. Against a firewalled VM, filtered ports each cost the full timeout, so `all` with a 0.5 s timeout takes about 65,535 × 0.5 / 100 ≈ 5.5 minutes.
-
-## Interview questions this project answers
-
-**What's the difference between open, closed and filtered?** Open: SYN-ACK came back, something is listening. Closed: RST came back, the host is up but nothing listens. Filtered: no answer, a firewall dropped the packet.
-
-**Connect scan vs SYN scan?** Mine does the full handshake through the operating system, so it needs no root but the target's application logs the connection. A SYN scan (nmap `-sS`) sends a raw SYN, reads the reply and sends RST instead of ACK, so the connection never completes. Quieter, faster, needs root.
-
-**Why is 23 risky? 3389? 445?** Telnet sends passwords in plain text. RDP is brute-forced constantly and had BlueKeep. SMB was how WannaCry spread (EternalBlue). None should face the internet.
-
-**What's an attack surface?** Everything an attacker can reach and talk to. Each open port is part of it. Closing unused services and firewalling the rest shrinks it.
-
-**How does a firewall show up in a scan?** As filtered ports (packets dropped) or as closed ports (packets rejected with RST).
-
-**Is port scanning legal?** Only on systems you own or have written permission to test. That's why the tool refuses public targets and needs `--lab` for private ones. In India, unauthorised access and damage fall under the IT Act 2000, sections 43 and 66.
-
-**How would you detect someone scanning you?** One source IP touching many ports in a short time: the same sliding-window idea as the brute-force rule in my SecureLogin Monitor, but counting distinct ports instead of failed logins. Tools: firewall logs, IDS like Snort or Suricata, a SIEM rule.
-
-**Why is the port number only a guess?** Any program can listen on any port. SSH on 2222 or a web server on 3389 is easy to set up, so the banner (and deeper probing, like nmap `-sV`) matters more than the number.
+1. `scan` hands port 2323 to a worker thread.
+2. `probe` creates a socket with a 0.5 s timeout and calls `connect(("127.0.0.1", 2323))`. The demo lab is listening, so the handshake completes: open.
+3. `grab_banner` waits up to 1 s and reads `"\r\nDemo lab router\r\nlogin: "`, cleaned to `Demo lab router login:`.
+4. `identify` tries the fingerprints: `login:\s*$` matches, so the service is Telnet, identified by the banner (2323 isn't in the port table at all).
+5. `rate("Telnet")` gives high, "sends everything, passwords included, as plain text", "Turn Telnet off and use SSH".
+6. The socket is closed. The report lists port 2323 as HIGH.
