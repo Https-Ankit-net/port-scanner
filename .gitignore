@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+graphify-out/
+.hallmark/
+# your own scan results (they describe your machine); docs/sample-* come from fake lab services
+reports/
+*.report.html
+*.report.json
